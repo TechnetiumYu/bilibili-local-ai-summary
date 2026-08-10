@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+config.json
+runtime_python.txt
+data/
+.venv/
+*.pem
+*.der
+*.zip
+.idea/
+.vscode/

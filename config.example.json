@@ -1,0 +1,28 @@
+{
+  "host": "127.0.0.1",
+  "port": 8765,
+  "storage_root": "D:\\BiliAIWorkspace",
+  "asr": {
+    "model_path": "D:\\models\\Qwen3-ASR-1.7B",
+    "language": "Chinese",
+    "max_new_tokens": 4096,
+    "chunk_seconds": 120
+  },
+  "summary": {
+    "provider": "auto",
+    "model_path": "D:\\models\\Qwen3-1.7B",
+    "attn_implementation": "sdpa",
+    "ollama_url": "http://127.0.0.1:11434",
+    "ollama_model": "qwen3:4b",
+    "openai_base_url": "https://api.openai.com/v1",
+    "openai_model": "gpt-5.6",
+    "openai_api_key_env": "OPENAI_API_KEY",
+    "deepseek_base_url": "https://api.deepseek.com/v1",
+    "deepseek_model": "deepseek-chat",
+    "deepseek_api_key_env": "DEEPSEEK_API_KEY",
+    "max_input_chars": 30000,
+    "summary_chunk_chars": 6000,
+    "summary_note_chars": 1500,
+    "max_new_tokens": 3000
+  }
+}
