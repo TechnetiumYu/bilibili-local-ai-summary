@@ -3,14 +3,14 @@
   "port": 8765,
   "storage_root": "D:\\BiliAIWorkspace",
   "asr": {
-    "model_path": "D:\\models\\Qwen3-ASR-1.7B",
+    "model_path": "D:\\BiliAIWorkspace\\models\\Qwen3-ASR-1.7B",
     "language": "Chinese",
     "max_new_tokens": 4096,
     "chunk_seconds": 120
   },
   "summary": {
     "provider": "auto",
-    "model_path": "D:\\models\\Qwen3-1.7B",
+    "model_path": "D:\\BiliAIWorkspace\\models\\Qwen3-1.7B",
     "attn_implementation": "sdpa",
     "ollama_url": "http://127.0.0.1:11434",
     "ollama_model": "qwen3:4b",

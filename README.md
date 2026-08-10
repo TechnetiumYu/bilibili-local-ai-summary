@@ -70,7 +70,48 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 随后修改 `config.json` 中的两个 `model_path`，分别指向 `Qwen3-ASR-1.7B` 和 `Qwen3-1.7B`。
 
-### 4. 加载 Edge 扩展
+### 4. 安装本地模型
+
+正常情况下不需要另装模型管理软件。第 3 步的 `setup_windows.ps1` 会自动从 Qwen 的 Hugging Face 官方仓库下载以下两个公开模型：
+
+| 模型 | 用途 | 默认安装目录 |
+| --- | --- | --- |
+| `Qwen/Qwen3-ASR-1.7B` | 视频没有现成字幕时，把音频转成文字 | `D:\BiliAIWorkspace\models\Qwen3-ASR-1.7B` |
+| `Qwen/Qwen3-1.7B` | 生成主要内容、逐条论点与论据分析、合理性判断和评论 | `D:\BiliAIWorkspace\models\Qwen3-1.7B` |
+
+如果安装时选择了其他工作目录，请把表中的 `D:\BiliAIWorkspace` 换成你选择的目录。下载完成后终端会显示 `Models are ready.`。模型合计约 9GB，只保存在 `<工作目录>\models` 一份，不会复制进源码目录或每个视频的任务目录。
+
+可以用下面的命令确认两个模型均已安装：
+
+```powershell
+Test-Path "D:\BiliAIWorkspace\models\Qwen3-ASR-1.7B\config.json"
+Test-Path "D:\BiliAIWorkspace\models\Qwen3-1.7B\config.json"
+```
+
+两行都返回 `True` 才表示安装完整。如果此前使用 `-SkipModels` 跳过了模型，或者首次下载中断，可在已激活的 `biliai` 环境中进入源码目录，单独执行：
+
+```powershell
+$ModelRoot = "D:\BiliAIWorkspace\models"
+$env:HF_HOME = "D:\BiliAIWorkspace\cache\huggingface"
+python .\scripts\download_models.py --model-root $ModelRoot
+```
+
+脚本会继续使用已经下载好的文件，不必删除目录后重来。使用其他工作目录时，应同时修改上面两条路径。下载完成后确认源码目录中的 `config.json` 包含：
+
+```json
+{
+  "asr": {
+    "model_path": "D:\\BiliAIWorkspace\\models\\Qwen3-ASR-1.7B"
+  },
+  "summary": {
+    "model_path": "D:\\BiliAIWorkspace\\models\\Qwen3-1.7B"
+  }
+}
+```
+
+这只是需要核对的关键字段示例，不要用它覆盖完整的 `config.json`。两个模型都是公开模型，无需 Hugging Face Token；需要能够访问 `huggingface.co`。
+
+### 5. 加载 Edge 扩展
 
 1. 打开 `edge://extensions`；
 2. 开启“开发人员模式”；
