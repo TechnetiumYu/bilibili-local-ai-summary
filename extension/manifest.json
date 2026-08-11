@@ -1,13 +1,17 @@
 {
   "manifest_version": 3,
-  "name": "B站本地 AI 总结",
-  "version": "0.3.0",
-  "description": "一键启动本地服务并提交当前 B站视频，生成转写和内容分析报告。",
+  "name": "BiliAI：总结与视频过滤",
+  "version": "0.4.0",
+  "description": "在独立页面按关键词、UP主粉丝数和播放量过滤视频，并保留本地 AI 总结功能。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvn+uocZKiIE8WpKpI7QU2VwZsZL443oHep7dEqiMyz3fm54faregXFCji+afUnVx4MNWXg98/0ZjeyxdVNAkv2DGIe4PnS9Y44mF3sxMiRpnVxJQybVYzJrHnlWBjxxb1P1jB9UQrW2b83t6fFdETPgHTpHKCZBSRfu9MG80M9hduVN3lkJi6pVL0xZENE1E42cS6ZlK5GYVDr4EEk360D6xY1F86B51jmxv9iOLXCFvlUIrOScqa87W2qUkK9mn2pAgPnqDMzFRr+y6ERZtwXcmTPjsskvz7emjZkEctU/gMIcyfpYwG13esd0nf3Lg/Lfqhxc9GqpZNVmU65hF5QIDAQAB",
   "permissions": ["storage", "nativeMessaging"],
   "host_permissions": [
-    "http://127.0.0.1:8765/*"
+    "http://127.0.0.1:8765/*",
+    "https://api.bilibili.com/*"
   ],
+  "action": {
+    "default_title": "打开 B站过滤首页"
+  },
   "background": {
     "service_worker": "background.js"
   },
