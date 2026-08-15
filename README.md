@@ -1,4 +1,4 @@
-# BiliAI：B站视频总结插件
+# BiliAI：B站视频过滤与总结插件
 
 BiliAI 会在 B站视频页面右下角加入“AI 总结”按钮。点击后，本地服务优先读取视频现成字幕；没有字幕时只下载音频，使用本机 Qwen3-ASR 转写，再由本地 Qwen 文本模型生成报告。
 
@@ -23,7 +23,7 @@ BiliAI 会在 B站视频页面右下角加入“AI 总结”按钮。点击后�
 - 至少 20GB 可用磁盘空间；
 - 可访问 B站、PyPI、PyTorch和 Hugging Face 的网络。
 
-两个 Qwen 模型合计约 9GB。首次安装依赖和模型会耗费较长时间。纯 CPU 和低显存显卡尚未作为正式支持环境。
+默认安装的两个 Qwen 模型合计约 9GB。首次安装依赖和模型会耗费较长时间。纯 CPU 和低显存显卡尚未作为正式支持环境。Ollama 可作为可选总结提供者，并支持单独配置上下文、批大小、GPU 层数和模型驻留时间。
 
 ## 从全新 Windows 开始安装
 
@@ -111,6 +111,51 @@ python .\scripts\download_models.py --model-root $ModelRoot
 
 这只是需要核对的关键字段示例，不要用它覆盖完整的 `config.json`。两个模型都是公开模型，无需 Hugging Face Token；需要能够访问 `huggingface.co`。
 
+### 可选：使用 Ollama
+
+默认安装仍使用 `Qwen3-1.7B`，便于在 10GB 显存设备上运行。如果已经安装并启动 Ollama，可以将总结提供者切换过去。修改不会提交到 GitHub 的 `config.json`：
+
+```json
+{
+  "summary": {
+    "provider": "ollama",
+    "ollama_url": "http://127.0.0.1:11434",
+    "ollama_executable": "C:\\Users\\你的用户名\\AppData\\Local\\Programs\\Ollama\\ollama.exe",
+    "ollama_models_path": "D:\\models\\Ollama",
+    "ollama_model": "qwen3:4b",
+    "ollama_flash_attention": true,
+    "ollama_kv_cache_type": "q4_0",
+    "ollama_num_ctx": 16384,
+    "ollama_num_batch": 128,
+    "ollama_num_gpu": 999,
+    "ollama_think": false,
+    "ollama_keep_alive": "30m",
+    "temperature": 0.2,
+    "max_new_tokens": 3000
+  }
+}
+```
+
+这只是关键字段示例，不要覆盖 `config.json` 中的 `host`、`port`、`storage_root` 和 `asr`。`ollama_executable` 与 `ollama_models_path` 应替换为本机真实绝对路径；模型目录留空时使用 Ollama 默认目录。`provider` 为 `ollama` 时，BiliAI 会在启动阶段尝试后台启动 Ollama，首次请求连接失败时也会重试一次。访问 <http://127.0.0.1:8765/api/health>，确认 `providers.ollama` 为 `true`。`num_gpu: 999` 表示尽量把可用层放入 GPU，实际分配仍由 Ollama 根据显存决定。BiliAI 不会自动下载 Ollama 模型。
+
+#### Qwen3.8-27B 中文兼容性
+
+截至 2026-08-16，Ollama 官方模型 `qwen3.8:27b` 已在 Ollama `0.32.13`、RTX 5070 Ti 16GB 上通过验证：16K 上下文可 100% GPU 加载，中文定向回复、中文短文总结和英文基础响应均正常。本机配置可将 `summary.ollama_model` 设置为 `qwen3.8:27b`；首次使用前执行：
+
+```powershell
+ollama pull qwen3.8:27b
+```
+
+官方构建约 17GB，需要预留足够显存或系统内存；硬件不足时请继续使用较小的 `qwen3:4b`。此前测试的第三方 Unsloth `Q3_K_S` GGUF（约 12.6GB，标签 `qwen3.8-27b-q3ks`）会在当前 Ollama 组合中把中文输入分词为问号，不能用于中文总结。该问题来自特定 GGUF/分词器组合，不是 BiliAI 的请求编码问题。
+
+在切换任何新 GGUF 前，至少先执行中文冒烟测试：
+
+```powershell
+ollama run 你的模型标签 "只回复两个字：正常"
+```
+
+只有模型准确回复“正常”后，才应把 `summary.provider` 和 `summary.ollama_model` 切换过去。不要因为第三方量化名称相近就直接替换已验证的官方模型标签。
+
 ### 5. 加载 Edge 扩展
 
 1. 打开 `edge://extensions`；
@@ -122,6 +167,20 @@ python .\scripts\download_models.py --model-root $ModelRoot
 扩展使用固定 ID `dbcgkkldbcoahmmnmflfpfjfglbeicgb`，因此不同电脑上的本机启动器可以使用同一份安全配置。
 
 ## 使用
+
+### 过滤首页
+
+点击 Edge 工具栏中的扩展图标，会打开独立的“清流”过滤首页。页面先从 B站获取推荐候选，再按以下三项进行本地过滤：
+
+- 标题、简介、标签以及可选的 UP主名称不能命中屏蔽关键词；
+- UP主粉丝数必须位于设置的包含区间内；
+- 视频播放量必须位于设置的包含区间内。
+
+三项全部通过后才会创建视频卡片。正在查询、粉丝数获取失败或详情获取失败的视频不会显示。默认门槛为粉丝数 `1万～500万`、播放量 `5000～100万`，默认屏蔽词可以在左侧设置中修改。设置保存在浏览器同步存储中，粉丝数缓存 24 小时，视频详情缓存 6 小时。
+
+过滤页每轮最多检查 120 个候选；通过数量不足时会提示放宽门槛。推荐接口不可用时自动使用热门视频作为候选，并在页面右上角标明来源。点击通过的视频会前往 B站原播放页。
+
+### 本地 AI 总结
 
 打开任意形如 `https://www.bilibili.com/video/BV...` 的视频页面，点击右下角“AI 总结”。
 
@@ -151,7 +210,7 @@ python .\scripts\download_models.py --model-root $ModelRoot
 
 ## 模型与分析提供者
 
-默认按以下顺序尝试：
+`summary.provider` 为 `auto` 时按以下顺序尝试：
 
 1. 配置了 `OPENAI_API_KEY` 时使用 OpenAI Responses API；
 2. 配置了 `DEEPSEEK_API_KEY` 时使用 DeepSeek 兼容 API；
@@ -159,7 +218,7 @@ python .\scripts\download_models.py --model-root $ModelRoot
 4. 本地 Ollama；
 5. 全部失败时生成明确标记的规则提要。
 
-不配置任何 API Key 时会直接使用本地模型。API Key 只应保存在 Windows 用户环境变量中，不能写入扩展、`config.json`、报告或 GitHub。可运行 `configure_api_keys.ps1` 配置可选 API，再运行 `test_gpt.ps1` 测试 OpenAI连接。
+不配置任何 API Key 时会优先使用本地 Transformers 模型；该模型路径不存在时再尝试 Ollama。要固定使用升级后的 Ollama 模型，请把 `summary.provider` 设为 `ollama`。API Key 只应保存在 Windows 用户环境变量中，不能写入扩展、`config.json`、报告或 GitHub。可运行 `configure_api_keys.ps1` 配置可选 API，再运行 `test_gpt.ps1` 测试 OpenAI连接。
 
 ## 常见问题
 

@@ -34,7 +34,16 @@ $manifest = [ordered]@{
     allowed_origins = @("chrome-extension://$extensionId/")
 }
 [System.IO.File]::WriteAllText($projectRootPath, $projectRoot, (New-Object System.Text.UTF8Encoding($false)))
-$pythonw = (Get-Command pythonw -ErrorAction Stop).Source
+$runtimePythonPathFile = Join-Path $projectRoot 'runtime_python.txt'
+$pythonw = if (Test-Path -LiteralPath $runtimePythonPathFile) {
+    $runtimePython = (Get-Content -LiteralPath $runtimePythonPathFile -Raw -Encoding UTF8).Trim()
+    Join-Path (Split-Path -Parent $runtimePython) 'pythonw.exe'
+} else {
+    (Get-Command pythonw -ErrorAction Stop).Source
+}
+if (-not (Test-Path -LiteralPath $pythonw)) {
+    throw "pythonw.exe not found: $pythonw"
+}
 [System.IO.File]::WriteAllText($pythonwPathFile, $pythonw, (New-Object System.Text.UTF8Encoding($false)))
 [System.IO.File]::WriteAllText($workspaceRootFile, $workspaceRoot, (New-Object System.Text.UTF8Encoding($false)))
 $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath -Encoding ASCII
