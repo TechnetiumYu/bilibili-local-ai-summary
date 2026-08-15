@@ -6,6 +6,8 @@ import json
 import os
 import queue
 import re
+import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -26,6 +28,7 @@ CONFIG_PATH = PROJECT_ROOT / "config.json"
 CONFIG_EXAMPLE_PATH = PROJECT_ROOT / "config.example.json"
 USER_AGENT = "Mozilla/5.0 BiliLocalSummary/0.1"
 BV_PATTERN = re.compile(r"BV[0-9A-Za-z]{10}")
+OLLAMA_START_LOCK = threading.Lock()
 
 
 def load_config() -> dict[str, Any]:
@@ -431,21 +434,98 @@ def comment_prompt(title: str, transcript: str) -> str:
 {transcript}"""
 
 
+def ollama_base_url(settings: dict[str, Any]) -> str:
+    return settings.get("ollama_url", "http://127.0.0.1:11434").rstrip("/")
+
+
+def ollama_is_ready(settings: dict[str, Any]) -> bool:
+    try:
+        return requests.get(ollama_base_url(settings) + "/api/version", timeout=1).ok
+    except requests.RequestException:
+        return False
+
+
+def find_ollama_executable(settings: dict[str, Any]) -> Path:
+    configured = str(settings.get("ollama_executable", "")).strip()
+    candidates = []
+    if configured:
+        candidates.append(Path(configured))
+    local_app_data = os.environ.get("LOCALAPPDATA", "")
+    if local_app_data:
+        candidates.append(Path(local_app_data) / "Programs" / "Ollama" / "ollama.exe")
+    discovered = shutil.which("ollama")
+    if discovered:
+        candidates.append(Path(discovered))
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    raise RuntimeError("找不到 Ollama 可执行文件，请确认 Ollama 已安装。")
+
+
+def ensure_ollama_running(settings: dict[str, Any], wait_seconds: int = 30) -> None:
+    if ollama_is_ready(settings):
+        return
+    with OLLAMA_START_LOCK:
+        if ollama_is_ready(settings):
+            return
+        executable = find_ollama_executable(settings)
+        environment = os.environ.copy()
+        models_path = str(settings.get("ollama_models_path", "")).strip()
+        if models_path:
+            environment["OLLAMA_MODELS"] = models_path
+        environment["OLLAMA_FLASH_ATTENTION"] = (
+            "1" if settings.get("ollama_flash_attention", True) else "0"
+        )
+        environment["OLLAMA_KV_CACHE_TYPE"] = str(settings.get("ollama_kv_cache_type", "q4_0"))
+        environment["OLLAMA_KEEP_ALIVE"] = str(settings.get("ollama_keep_alive", "30m"))
+        creationflags = 0
+        if os.name == "nt":
+            creationflags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+        subprocess.Popen(
+            [str(executable), "serve"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=environment,
+            creationflags=creationflags,
+        )
+        deadline = time.monotonic() + wait_seconds
+        while time.monotonic() < deadline:
+            if ollama_is_ready(settings):
+                return
+            time.sleep(0.5)
+    raise RuntimeError(f"Ollama 启动失败，{ollama_base_url(settings)} 在 {wait_seconds} 秒内未就绪。")
+
+
 def call_ollama(prompt: str, settings: dict[str, Any]) -> str:
-    url = settings.get("ollama_url", "http://127.0.0.1:11434").rstrip("/") + "/api/chat"
-    response = requests.post(
-        url,
-        json={
-            "model": settings.get("ollama_model", "qwen3:4b"),
-            "stream": False,
-            "messages": [
-                {"role": "system", "content": SUMMARY_SYSTEM},
-                {"role": "user", "content": prompt},
-            ],
-            "options": {"temperature": 0.2},
-        },
-        timeout=600,
-    )
+    url = ollama_base_url(settings) + "/api/chat"
+    options = {
+        "temperature": float(settings.get("temperature", 0.2)),
+        "num_ctx": int(settings.get("ollama_num_ctx", 16384)),
+        "num_batch": int(settings.get("ollama_num_batch", 128)),
+        "num_gpu": int(settings.get("ollama_num_gpu", 999)),
+        "num_predict": int(settings.get("max_new_tokens", 3000)),
+    }
+    payload = {
+        "model": settings.get("ollama_model", "qwen3:4b"),
+        "stream": False,
+        "think": bool(settings.get("ollama_think", False)),
+        "keep_alive": settings.get("ollama_keep_alive", "30m"),
+        "messages": [
+            {"role": "system", "content": SUMMARY_SYSTEM},
+            {"role": "user", "content": prompt},
+        ],
+        "options": options,
+    }
+    for attempt in range(2):
+        ensure_ollama_running(settings)
+        try:
+            response = requests.post(url, json=payload, timeout=1800)
+            break
+        except requests.ConnectionError:
+            if attempt == 1:
+                raise
+            time.sleep(0.5)
     response.raise_for_status()
     return clean_summary_output(response.json()["message"]["content"])
 
@@ -908,6 +988,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/health":
             summary_settings = CONFIG.get("summary", {})
+            transformers_model_path = summary_settings.get("model_path", "")
+            transformers_available = bool(transformers_model_path) and Path(transformers_model_path).exists()
+            ollama_available = False
+            try:
+                ollama_url = summary_settings.get("ollama_url", "http://127.0.0.1:11434").rstrip("/")
+                ollama_available = requests.get(ollama_url + "/api/version", timeout=1).ok
+            except requests.RequestException:
+                pass
             self.send_json({
                 "ok": True,
                 "service": "bili-local-summary",
@@ -915,7 +1003,9 @@ class Handler(BaseHTTPRequestHandler):
                 "providers": {
                     "openai": bool(os.environ.get(summary_settings.get("openai_api_key_env", "OPENAI_API_KEY"))),
                     "deepseek": bool(os.environ.get(summary_settings.get("deepseek_api_key_env", "DEEPSEEK_API_KEY"))),
-                    "local": Path(summary_settings.get("model_path", "")).exists(),
+                    "local": transformers_available,
+                    "transformers": transformers_available,
+                    "ollama": ollama_available,
                 },
             })
             return
@@ -969,8 +1059,22 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"error": f"{type(exc).__name__}: {exc}"}, 500)
 
 
+def start_ollama_in_background() -> None:
+    try:
+        ensure_ollama_running(CONFIG.get("summary", {}))
+    except Exception as exc:
+        if sys.stderr is not None:
+            print(f"Ollama 后台启动失败：{type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+
+
 def main() -> None:
     restore_jobs()
+    if CONFIG.get("summary", {}).get("provider", "auto").lower() == "ollama":
+        threading.Thread(
+            target=start_ollama_in_background,
+            daemon=True,
+            name="ollama-start",
+        ).start()
     worker = threading.Thread(target=worker_loop, daemon=True, name="gpu-worker")
     worker.start()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
